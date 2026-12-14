@@ -111,8 +111,20 @@ sequenceDiagram
 
 ---
 
-## Quick Start (One Command)
+## Quick Start (2 Steps)
 
+### 1. Generate Local Secrets (`.env` files — never committed to Git)
+**Windows (PowerShell):**
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+**macOS / Linux:**
+```bash
+bash ./scripts/setup.sh
+```
+This creates gitignored `.env` files from `.env.example` with fresh random passwords for MySQL, RabbitMQ (non-default user), Grafana, and unique 32-byte Laravel `APP_KEY`s per service.
+
+### 2. Build & Start the Stack
 ```bash
 docker compose build order-api
 docker compose up -d --no-build
@@ -127,9 +139,17 @@ All databases (`order_db`, `inventory_db`, `payment_db`, `notification_db`) auto
 | Inventory Service API | `http://localhost:8102/api/inventory` | — |
 | Payment Service API | `http://localhost:8103/api/payments` | — |
 | Notification Service API | `http://localhost:8104/api/notifications` | — |
-| RabbitMQ Management UI | `http://localhost:15673` | `guest` / `guest` |
+| RabbitMQ Management UI | `http://localhost:15673` | See generated `.env` (`RABBITMQ_USER` / `RABBITMQ_PASSWORD`) |
 | Prometheus | `http://localhost:9092` | — |
-| Grafana (Pre-Provisioned Dashboard) | `http://localhost:3003` | `admin` / `admin` |
+| Grafana (Pre-Provisioned Dashboard) | `http://localhost:3003` | See generated `.env` (`GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`) |
+
+---
+
+## Security & Secrets Hygiene
+- **Zero secrets in Git**: Root `.env` and `services/*/.env` are excluded via `.gitignore`; only `.env.example` templates are committed.
+- **No hardcoded credentials in Docker**: `docker-compose.yml` enforces required variables (`${VAR:?...}`) and initializes MySQL dynamically via `docker/mysql/init.sh`.
+- **Non-default RabbitMQ user**: Replaces RabbitMQ's default `guest`/`guest` with a generated credential pair.
+- **Production note**: In cloud deployments, replace `.env` files with a secrets manager (AWS Secrets Manager, HashiCorp Vault, or Kubernetes Secrets) and per-service least-privilege DB/RabbitMQ accounts.
 
 ---
 

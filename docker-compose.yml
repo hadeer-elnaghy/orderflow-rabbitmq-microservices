@@ -14,16 +14,16 @@ services:
     image: mysql:8.0
     container_name: orderflow-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_USER: orderflow
-      MYSQL_PASSWORD: orderflow
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in root .env (run scripts/setup.ps1)}
+      MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in root .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in root .env}
     volumes:
-      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./docker/mysql/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
       - orderflow_mysql_data:/var/lib/mysql
     ports:
       - "33066:3306"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -35,7 +35,9 @@ services:
     container_name: orderflow-rabbitmq
     hostname: orderflow-rabbitmq
     environment:
-      RABBITMQ_ERLANG_COOKIE: orderflow_erlang_cookie
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in root .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in root .env}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE:?Set RABBITMQ_ERLANG_COOKIE in root .env}
     ports:
       - "5673:5672"
       - "15673:15672"
@@ -65,8 +67,8 @@ services:
     image: grafana/grafana:latest
     container_name: orderflow-grafana
     environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in root .env}
     volumes:
       - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
