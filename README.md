@@ -16,25 +16,84 @@ Designed to demonstrate senior distributed-systems patterns beyond basic CRUD qu
 ## Architecture
 
 ```mermaid
-flowchart LR
-    Client([Client / Demo Scripts]) -->|POST /api/orders| OrderAPI[Order Service :8101<br/>Laravel 12 + order_db]
-    OrderAPI -->|TX: orders + outbox| OrderOutbox[Order Outbox Relay]
-    OrderOutbox -->|Publisher Confirms| RMQ{RabbitMQ<br/>Topic Exchange:<br/>commerce.events}
+%%{init: {'flowchart': {'nodeSpacing': 65, 'rankSpacing': 75}}}%%
+flowchart TB
+    Client(["Client / API Request"]) -->|"POST /api/orders"| OrderAPI["Order Service API (:8101)\norder_db (TX: orders + outbox)"]
+    OrderAPI -->|"Outbox Relay\n(order.created)"| RMQ["RabbitMQ Broker\nTopic Exchange: commerce.events"]
 
-    RMQ -->|order.created| InvWorker[Inventory Service :8102<br/>inventory_db]
-    InvWorker -->|inventory.reserved /<br/>inventory.failed| RMQ
+    subgraph Services ["Event-Driven Microservices (Database-per-Service)"]
+        direction LR
+        Inv["Inventory Service (:8102)\ninventory_db"]
+        Pay["Payment Service (:8103)\npayment_db"]
+        OrderSaga["Order Saga Worker\norder_db"]
+        Notif["Notification Service (:8104)\nnotification_db"]
+    end
 
-    RMQ -->|inventory.reserved| PayWorker[Payment Service :8103<br/>payment_db]
-    PayWorker -->|payment.succeeded /<br/>payment.failed| RMQ
+    RMQ -->|"order.created\npayment.failed (rollback)"| Inv
+    Inv -.->|"inventory.reserved\ninventory.failed"| RMQ
 
-    RMQ -->|payment.failed<br/>Saga Rollback| InvWorker
-    RMQ -->|payment.* /<br/>inventory.failed| OrderSaga[Order Saga Worker]
-    OrderSaga -->|order.completed /<br/>order.cancelled| RMQ
+    RMQ -->|"inventory.reserved"| Pay
+    Pay -.->|"payment.succeeded\npayment.failed"| RMQ
 
-    RMQ -->|order.completed /<br/>order.cancelled| NotifWorker[Notification Service :8104<br/>notification_db]
+    RMQ -->|"payment.*\ninventory.failed"| OrderSaga
+    OrderSaga -.->|"order.completed\norder.cancelled"| RMQ
 
-    RMQ -->|Failed after 3 retries| DLQ[(Service *.dlq<br/>+ artisan dlq:replay)]
-    RMQ -->|Metrics :15692| Prom[Prometheus :9092] --> Graf[Grafana :3003]
+    RMQ -->|"order.completed\norder.cancelled"| Notif
+
+    subgraph Ops ["Resilience & Observability"]
+        direction LR
+        DLQ[("Service *.dlq\n+ artisan dlq:replay")]
+        Prom["Prometheus (:9092)"] --> Graf["Grafana (:3003)"]
+    end
+
+    RMQ -->|"After 3 failed retries"| DLQ
+    RMQ -->|"Metrics :15692"| Prom
+```
+
+## End-to-End Request & Saga Sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant Order as Order Service (:8101)
+    participant RMQ as RabbitMQ (commerce.events)
+    participant Inv as Inventory Service (:8102)
+    participant Pay as Payment Service (:8103)
+    participant Notif as Notification Service (:8104)
+
+    Client->>Order: POST /api/orders
+    Note over Order: DB TX: save order (PENDING) + outbox row
+    Order-->>Client: 201 Created (status: PENDING)
+    Order->>RMQ: Publish order.created (Outbox Relay)
+
+    RMQ->>Inv: Deliver order.created (inventory.q)
+    Note over Inv: Inbox check + Reserve stock in inventory_db
+    Inv->>RMQ: Publish inventory.reserved (Outbox Relay)
+
+    RMQ->>Pay: Deliver inventory.reserved (payment.q)
+    Note over Pay: Inbox check + Charge payment in payment_db
+
+    alt Payment Succeeds (Happy Path)
+        Pay->>RMQ: Publish payment.succeeded
+        RMQ->>Order: Deliver payment.succeeded (order.saga.q)
+        Note over Order: Mark order COMPLETED + outbox order.completed
+        Order->>RMQ: Publish order.completed
+        RMQ->>Notif: Deliver order.completed (notification.q)
+        Note over Notif: Save confirmation notification
+    else Payment Declined (Saga Rollback)
+        Pay->>RMQ: Publish payment.failed
+        par Compensate Inventory
+            RMQ->>Inv: Deliver payment.failed (inventory.q)
+            Note over Inv: Release reserved stock back to available
+        and Cancel Order
+            RMQ->>Order: Deliver payment.failed (order.saga.q)
+            Note over Order: Mark order CANCELLED + outbox order.cancelled
+            Order->>RMQ: Publish order.cancelled
+            RMQ->>Notif: Deliver order.cancelled (notification.q)
+            Note over Notif: Save cancellation notification
+        end
+    end
 ```
 
 ---
