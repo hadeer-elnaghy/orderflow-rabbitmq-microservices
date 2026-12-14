@@ -15,40 +15,7 @@ Designed to demonstrate senior distributed-systems patterns beyond basic CRUD qu
 
 ## Architecture
 
-```mermaid
-%%{init: {'flowchart': {'nodeSpacing': 65, 'rankSpacing': 75}}}%%
-flowchart TB
-    Client(["Client / API Request"]) -->|"POST /api/orders"| OrderAPI["Order Service API (:8101)\norder_db (TX: orders + outbox)"]
-    OrderAPI -->|"Outbox Relay\n(order.created)"| RMQ["RabbitMQ Broker\nTopic Exchange: commerce.events"]
-
-    subgraph Services ["Event-Driven Microservices (Database-per-Service)"]
-        direction LR
-        Inv["Inventory Service (:8102)\ninventory_db"]
-        Pay["Payment Service (:8103)\npayment_db"]
-        OrderSaga["Order Saga Worker\norder_db"]
-        Notif["Notification Service (:8104)\nnotification_db"]
-    end
-
-    RMQ -->|"order.created\npayment.failed (rollback)"| Inv
-    Inv -.->|"inventory.reserved\ninventory.failed"| RMQ
-
-    RMQ -->|"inventory.reserved"| Pay
-    Pay -.->|"payment.succeeded\npayment.failed"| RMQ
-
-    RMQ -->|"payment.*\ninventory.failed"| OrderSaga
-    OrderSaga -.->|"order.completed\norder.cancelled"| RMQ
-
-    RMQ -->|"order.completed\norder.cancelled"| Notif
-
-    subgraph Ops ["Resilience & Observability"]
-        direction LR
-        DLQ[("Service *.dlq\n+ artisan dlq:replay")]
-        Prom["Prometheus (:9092)"] --> Graf["Grafana (:3003)"]
-    end
-
-    RMQ -->|"After 3 failed retries"| DLQ
-    RMQ -->|"Metrics :15692"| Prom
-```
+![OrderFlow Event-Driven Microservices Architecture](docs/orderflow-architecture.jpg)
 
 ## End-to-End Request & Saga Sequence
 
