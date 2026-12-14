@@ -145,14 +145,6 @@ All databases (`order_db`, `inventory_db`, `payment_db`, `notification_db`) auto
 
 ---
 
-## Security & Secrets Hygiene
-- **Zero secrets in Git**: Root `.env` and `services/*/.env` are excluded via `.gitignore`; only `.env.example` templates are committed.
-- **No hardcoded credentials in Docker**: `docker-compose.yml` enforces required variables (`${VAR:?...}`) and initializes MySQL dynamically via `docker/mysql/init.sh`.
-- **Non-default RabbitMQ user**: Replaces RabbitMQ's default `guest`/`guest` with a generated credential pair.
-- **Production note**: In cloud deployments, replace `.env` files with a secrets manager (AWS Secrets Manager, HashiCorp Vault, or Kubernetes Secrets) and per-service least-privilege DB/RabbitMQ accounts.
-
----
-
 ## Live Demo Scenarios
 
 ### 1. Happy Path Saga
